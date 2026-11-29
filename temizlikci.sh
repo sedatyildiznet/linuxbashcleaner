@@ -2,7 +2,7 @@
 #
 # Linux Bash Cleaner - Web Server Temizleyici
 # Geliştirici: Sedat Yıldız
-# Versiyon: 2.2.0
+# Versiyon: 2.3.0
 # Güncelleme Tarihi: 29.11.2026
 # GitHub: https://github.com/sedatyildiznet/linuxbashcleaner
 #
@@ -19,12 +19,45 @@ NC='\033[0m' # No Color
 BOLD='\033[1m'
 
 # Versiyon bilgisi
-VERSION="2.2.0"
+VERSION="2.3.0"
 VERSION_DATE="29.11.2026"
 
 # Log dosyası yolu
 LOG_FILE="/root/temizlikci.log"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Spinner kareleri
+SPINNER=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+
+# Görev sayaçları
+TASK_COUNT=0
+TASK_BYTES=0
+TASK_ERRORS=0
+TASK_START=0
+TASK_FRAME=0
+TASK_MODE=""
+TASK_TITLE=""
+
+# Boyut formatlama ( insan-okur GB/MB )
+fmt_bytes() {
+    if [ -n "${1:-}" ]; then
+        numfmt --to=iec-i --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0} bytes"
+    else
+        echo "0 bytes"
+    fi
+}
+
+# Süre formatlama
+fmt_elapsed() {
+    local s="${1:-0}"
+    if [ "$s" -lt 60 ]; then
+        echo "${s}sn"
+    elif [ "$s" -lt 3600 ]; then
+        echo "$((s / 60))dk $((s % 60))sn"
+    else
+        echo "$((s / 3600))sa $(((s % 3600) / 60))dk"
+    fi
+}
 
 # Banner fonksiyonu
 show_banner() {
@@ -53,7 +86,7 @@ show_menu() {
     printf "  ${GREEN}%2s${NC}  %s\n" "6" "Belirli Boyuttan Büyük Dosyaları Temizle"
     printf "  ${GREEN}%2s${NC}  %s\n" "7" "Belirli Tarihten Eski Dosyaları Temizle"
     echo ""
-    
+
     echo -e "${YELLOW}${BOLD}  GELİŞMİŞ İŞLEMLER${NC}"
     echo -e "${YELLOW}  ────────────────────────────────────────────────────────────${NC}"
     printf "  ${RED}%2s${NC}  %s\n" "10" "Tüm Gereksiz Dosyaları Temizle"
@@ -64,7 +97,7 @@ show_menu() {
     printf "  ${CYAN}%2s${NC}  %s\n" "15" "Dry-Run Modu (Sadece Göster, Silme)"
     printf "  ${CYAN}%2s${NC}  %s\n" "16" "Kullanıcı Bazlı Temizleme"
     echo ""
-    
+
     echo -e "${BLUE}${BOLD}  SİSTEM BİLGİLERİ${NC}"
     echo -e "${BLUE}  ────────────────────────────────────────────────────────────${NC}"
     printf "  ${BLUE}%2s${NC}  %s\n" "20" "Disk Bilgilerini Görüntüle"
@@ -72,14 +105,14 @@ show_menu() {
     printf "  ${BLUE}%2s${NC}  %s\n" "22" "RAM Bilgilerini Görüntüle"
     printf "  ${BLUE}%2s${NC}  %s\n" "23" "Anlık Kaynak Tüketimini Görüntüle"
     echo ""
-    
+
     echo -e "${BLUE}${BOLD}  ANALİZ VE RAPORLAMA${NC}"
     echo -e "${BLUE}  ────────────────────────────────────────────────────────────${NC}"
     printf "  ${BLUE}%2s${NC}  %s\n" "24" "Disk Kullanım Analizi ve Raporu"
     printf "  ${BLUE}%2s${NC}  %s\n" "25" "İstatistik Raporu Oluştur"
     printf "  ${BLUE}%2s${NC}  %s\n" "26" "Kullanıcı Bazlı Disk Kullanımı"
     echo ""
-    
+
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     printf "  ${WHITE}%2s${NC}  %s\n" "99" "Çıkış"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
@@ -93,13 +126,202 @@ log_message() {
     echo "[$timestamp] $message" >> "$LOG_FILE"
 }
 
-# Dosya sayma fonksiyonu
-count_files() {
-    local pattern="$1"
-    find /home/* -name "$pattern" -type f 2>/dev/null | wc -l
+# ============================================================
+# CANLI İLERLEME PANELİ (SSH kopmasını önler)
+# ============================================================
+
+# Görev başlığı: çerçeveli panel açar
+task_begin() {
+    TASK_TITLE="$1"
+    TASK_COUNT=0
+    TASK_BYTES=0
+    TASK_ERRORS=0
+    TASK_START=$SECONDS
+    TASK_FRAME=0
+    echo -e "${CYAN}${BOLD}  ╭──────────────────────────────────────────────────────╮${NC}"
+    printf "  ${CYAN}${BOLD}│${NC} ${WHITE}${BOLD}%-50s${NC} ${CYAN}${BOLD}│${NC}\n" "$TASK_TITLE"
+    echo -e "${CYAN}${BOLD}  ╰──────────────────────────────────────────────────────╯${NC}"
+    echo -e "${YELLOW}  Süre sunucu büyüklüğüne göre değişebilir; işlem sırasında ekran sürekli güncellenir...${NC}"
+    echo ""
 }
 
-# Temizleme fonksiyonu (geliştirilmiş)
+# Tek dosya satırı yazdır ve altta durum çizgisini yenile
+task_file() {
+    local mark="$1"
+    local color="$2"
+    local path="$3"
+    local size="$4"
+    local disp="$path"
+    if [ ${#path} -gt 58 ]; then
+        disp="${path:0:32}…${path: -24}"
+    fi
+    printf "  \033[K${color}${mark}${NC} ${disp}"
+    if [ -n "$size" ]; then
+        printf " ${CYAN}(%s)${NC}" "$size"
+    fi
+    printf "\n"
+    task_tick
+}
+
+# Durum çizgisi: spinner + sayaçlar + süre (her 0.25 sn'de bir yenilenir)
+task_tick() {
+    local elapsed=$((SECONDS - TASK_START))
+    local frame="${SPINNER[$TASK_FRAME]}"
+    TASK_FRAME=$(( (TASK_FRAME + 1) % ${#SPINNER[@]} ))
+    local stats=""
+    if [ "$TASK_MODE" = "list" ]; then
+        stats="Bulunan: ${YELLOW}${BOLD}${TASK_COUNT}${NC} ${YELLOW}│${NC} Toplam: ${MAGENTA}${BOLD}$(fmt_bytes ${TASK_BYTES:-0})${NC}"
+    elif [ "$TASK_MODE" = "delete" ]; then
+        stats="Silinen: ${GREEN}${BOLD}${TASK_COUNT}${NC} ${YELLOW}│${NC} Kazanılan: ${MAGENTA}${BOLD}$(fmt_bytes ${TASK_BYTES:-0})${NC}"
+    else
+        stats="Silinen: ${GREEN}${BOLD}${TASK_COUNT}${NC}"
+    fi
+    printf "\r\033[K  ${CYAN}%s${NC} ${BLUE}Çalışıyor...${NC} ${YELLOW}│${NC} %b ${YELLOW}│${NC} ${WHITE}%s${NC}   " "$frame" "$stats" "$(fmt_elapsed $elapsed)"
+}
+
+# Görev sonu: durum çizgisini temizle, çerçeveli özet göster
+task_end() {
+    local elapsed=$((SECONDS - TASK_START))
+    printf "\r\033[K"
+    echo ""
+    echo -e "${GREEN}${BOLD}  ╭──────────────────────────────────────────────────────╮${NC}"
+    if [ "$TASK_MODE" = "list" ]; then
+        printf "  ${GREEN}│${NC} ${WHITE}Toplam dosya:${NC} ${BOLD}%s${NC} ${WHITE}│ Toplam boyut:${NC} ${BOLD}%s${NC}\n" "$TASK_COUNT" "$(fmt_bytes ${TASK_BYTES:-0})"
+    elif [ "$TASK_MODE" = "dirs" ]; then
+        printf "  ${GREEN}│${NC} ${WHITE}Silinen boş dizin:${NC} ${BOLD}%s${NC}\n" "$TASK_COUNT"
+    else
+        printf "  ${GREEN}│${NC} ${WHITE}Silinen dosya:${NC} ${BOLD}%s${NC} ${WHITE}│ Kazanılan alan:${NC} ${BOLD}%s${NC}\n" "$TASK_COUNT" "$(fmt_bytes ${TASK_BYTES:-0})"
+    fi
+    if [ ${TASK_ERRORS:-0} -gt 0 ]; then
+        printf "  ${GREEN}│${NC} ${RED}Hata sayısı:${NC} ${BOLD}%s${NC}\n" "$TASK_ERRORS"
+    fi
+    printf "  ${GREEN}│${NC} ${WHITE}Süre:${NC} ${BOLD}%s${NC}\n" "$(fmt_elapsed $elapsed)"
+    if [ "$TASK_MODE" != "list" ]; then
+        printf "  ${GREEN}│${NC} ${CYAN}Detaylı log:${NC} %s\n" "$LOG_FILE"
+    fi
+    echo -e "${GREEN}${BOLD}  ╰──────────────────────────────────────────────────────╯${NC}"
+    echo ""
+}
+
+# Tek dosyayı işle (mode: delete | list | dirs)
+task_process() {
+    local mode="$1"
+    local path="$2"
+    local size
+    case "$mode" in
+        delete)
+            if [ -f "$path" ]; then
+                size=$(stat -c%s "$path" 2>/dev/null || stat -f%z "$path" 2>/dev/null)
+                size=${size:-0}
+                if rm -f "$path" 2>/dev/null; then
+                    TASK_COUNT=$((TASK_COUNT + 1))
+                    TASK_BYTES=$((TASK_BYTES + size))
+                    log_message "SİLİNDİ: $path (Boyut: $(fmt_bytes $size))"
+                    task_file "✓" "$GREEN" "$path" "$(fmt_bytes $size)"
+                else
+                    TASK_ERRORS=$((TASK_ERRORS + 1))
+                    log_message "HATA: $path silinemedi"
+                    task_file "✗" "$RED" "$path" ""
+                fi
+            fi
+            ;;
+        list)
+            if [ -f "$path" ]; then
+                size=$(stat -c%s "$path" 2>/dev/null || stat -f%z "$path" 2>/dev/null)
+                size=${size:-0}
+                TASK_COUNT=$((TASK_COUNT + 1))
+                TASK_BYTES=$((TASK_BYTES + size))
+                task_file "•" "$YELLOW" "$path" "$(fmt_bytes $size)"
+            fi
+            ;;
+        dirs)
+            if rmdir "$path" 2>/dev/null; then
+                TASK_COUNT=$((TASK_COUNT + 1))
+                log_message "SİLİNDİ (Dizin): $path"
+                task_file "✓" "$GREEN" "$path" ""
+            fi
+            ;;
+    esac
+}
+
+# Canlı akış motoru: find'i arka planda çalıştırır, veri akarken işler,
+# veri gelmezken spinner döndürür; NUL ayrımlı güvenli okuma yapar.
+# Kullanım: task_stream MODE /find/argümanları...
+task_stream() {
+    local mode="$1"
+    shift
+    local fifo chunk partial rc path pid
+    fifo="/tmp/temizlikci-fifo.$$"
+    rm -f "$fifo"
+    mkfifo "$fifo"
+    find "$@" -print0 > "$fifo" 2>/dev/null &
+    pid=$!
+    partial=""
+    while :; do
+        chunk=""
+        IFS= read -r -d '' -t 0.25 chunk
+        rc=$?
+        if [ $rc -eq 0 ]; then
+            path="${partial}${chunk}"
+            partial=""
+            task_process "$mode" "$path"
+        elif [ $rc -gt 128 ]; then
+            partial="${partial}${chunk}"
+            if ! kill -0 "$pid" 2>/dev/null; then
+                chunk=""
+                IFS= read -r -d '' chunk
+                rc=$?
+                if [ $rc -eq 0 ]; then
+                    path="${partial}${chunk}"
+                    partial=""
+                    task_process "$mode" "$path"
+                    while IFS= read -r -d '' chunk; do
+                        task_process "$mode" "$chunk"
+                    done
+                    break
+                elif [ -n "${partial}${chunk}" ]; then
+                    task_process "$mode" "${partial}${chunk}"
+                    break
+                else
+                    break
+                fi
+            fi
+        else
+            if [ -n "${partial}${chunk}" ]; then
+                task_process "$mode" "${partial}${chunk}"
+            fi
+            break
+        fi
+    done < "$fifo"
+    wait "$pid" 2>/dev/null
+    rm -f "$fifo"
+}
+
+# Uzun süren tek atımlık komutlar için spinner
+# Kullanım: run_spinner "Açıklama" çıktı_dosyası komut argümanları...
+run_spinner() {
+    local desc="$1"
+    local outfile="$2"
+    shift 2
+    "$@" > "$outfile" 2>/dev/null &
+    local pid=$!
+    local i=0
+    while kill -0 "$pid" 2>/dev/null; do
+        printf "\r\033[K  ${CYAN}${SPINNER[$i]}${NC} ${BLUE}%s...${NC}   " "$desc"
+        i=$(( (i + 1) % ${#SPINNER[@]} ))
+        sleep 0.25
+    done
+    wait "$pid"
+    local rc=$?
+    printf "\r\033[K"
+    return $rc
+}
+
+# ============================================================
+# TEMİZLEME İŞLEMLERİ
+# ============================================================
+
+# Temizleme fonksiyonu (canlı panel ile)
 clean_files() {
     local category="$1"
     local patterns="$2"
@@ -109,9 +331,8 @@ clean_files() {
     echo -e "${CYAN}${BOLD}  $description${NC}"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo -e "${YELLOW}Dosyalar tek geçişte taranıp doğrudan silinecektir. Silinenler ekranda canlı listelenir.${NC}"
     echo ""
     echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
@@ -123,43 +344,17 @@ clean_files() {
     fi
 
     echo ""
-    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
-    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
-
-    local deleted_count=0
-    local error_count=0
-
+    TASK_MODE="delete"
+    task_begin "$description"
     log_message "=== $description başlatıldı ==="
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        while IFS= read -r -d '' file; do
-            if [ -f "$file" ]; then
-                if rm -f "$file" 2>/dev/null; then
-                    deleted_count=$((deleted_count + 1))
-                    log_message "SİLİNDİ: $file"
-                    if [ $((deleted_count % 10)) -eq 0 ]; then
-                        echo -ne "\r${GREEN}İşlenen dosya: $deleted_count${NC}"
-                    fi
-                else
-                    error_count=$((error_count + 1))
-                    log_message "HATA: $file silinemedi"
-                fi
-            fi
-        done < <(find /home/* -name "$pattern" -type f -print0 2>/dev/null)
+        task_stream delete /home/* -name "$pattern" -type f
     done
 
-    echo ""
-    echo -e "${GREEN}${BOLD}  ✓ İşlem Tamamlandı!${NC}"
-    echo -e "${GREEN}  ────────────────────────────────────────────────────────────${NC}"
-    echo -e "${GREEN}Silinen dosya sayısı:${NC} ${BOLD}$deleted_count${NC}"
-    if [ $error_count -gt 0 ]; then
-        echo -e "${RED}Hata sayısı:${NC} ${BOLD}$error_count${NC}"
-    fi
-    echo -e "${CYAN}Detaylı log:${NC} $LOG_FILE"
-    echo ""
-
-    log_message "=== $description tamamlandı - Silinen: $deleted_count, Hata: $error_count ==="
+    task_end
+    log_message "=== $description tamamlandı - Silinen: $TASK_COUNT, Hata: $TASK_ERRORS ==="
 
     read -p "Devam etmek için Enter'a basın..."
 }
@@ -173,36 +368,38 @@ update_script() {
     echo -e "${CYAN}Mevcut Versiyon:${NC} ${WHITE}v${VERSION}${NC} (${VERSION_DATE})"
     echo -e "${BLUE}Bash script güncelleniyor, lütfen bekleyiniz...${NC}"
     echo ""
-    
+
     cd "$SCRIPT_DIR" || exit 1
-    
+
     # Yedekleme
     if [ -f temizlikci.sh ]; then
         cp temizlikci.sh temizlikci.sh.backup.$(date +%Y%m%d_%H%M%S)
         echo -e "${GREEN}✓ Eski script yedeklendi${NC}"
     fi
-    
+
     # Güncelleme
-    if wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh -O temizlikci.sh.new 2>/dev/null; then
+    if run_spinner "temizlikci.sh indiriliyor" /dev/null wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh -O temizlikci.sh.new; then
         mv temizlikci.sh.new temizlikci.sh
         chmod +x temizlikci.sh
         echo -e "${GREEN}✓ temizlikci.sh güncellendi${NC}"
     else
+        rm -f temizlikci.sh.new
         echo -e "${RED}✗ temizlikci.sh güncellenemedi${NC}"
     fi
-    
-    if wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci-cron.sh -O temizlikci-cron.sh.new 2>/dev/null; then
+
+    if run_spinner "temizlikci-cron.sh indiriliyor" /dev/null wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci-cron.sh -O temizlikci-cron.sh.new; then
         mv temizlikci-cron.sh.new temizlikci-cron.sh
         chmod +x temizlikci-cron.sh
         echo -e "${GREEN}✓ temizlikci-cron.sh güncellendi${NC}"
     else
+        rm -f temizlikci-cron.sh.new
         echo -e "${RED}✗ temizlikci-cron.sh güncellenemedi${NC}"
     fi
-    
+
     # Log dosyası oluştur
     touch "$LOG_FILE" 2>/dev/null
     chmod 644 "$LOG_FILE" 2>/dev/null
-    
+
     echo ""
     echo -e "${GREEN}${BOLD}Güncelleme tamamlandı!${NC}"
     sleep 2
@@ -215,7 +412,7 @@ setup_cron() {
     echo -e "${CYAN}${BOLD}  CRON OTOMATİK TEMİZLEME KURULUMU${NC}"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
+
     # Mevcut cron kontrolü
     if crontab -l 2>/dev/null | grep -q "temizlikci-cron.sh"; then
         echo -e "${YELLOW}Cron job zaten kurulu!${NC}"
@@ -224,7 +421,7 @@ setup_cron() {
         echo ""
         echo -e "${YELLOW}Yeniden kurmak istiyor musunuz? (e/h):${NC} "
         read -r reconfirm
-        if [[ ! "$reconfirm" =~ ^[Ee]$ ]]; then
+        if [[ ! "$reconfirm" =~ ^([Ee]|[Ee]vet)$ ]]; then
             echo -e "${YELLOW}İşlem iptal edildi.${NC}"
             sleep 2
             return
@@ -232,15 +429,15 @@ setup_cron() {
         # Mevcut cron job'u kaldır
         crontab -l 2>/dev/null | grep -v "temizlikci-cron.sh" | crontab -
     fi
-    
+
     echo -e "${BLUE}Cron bash script başlatılıyor...${NC}"
-    
+
     # Log dosyası oluştur
     touch "$LOG_FILE" 2>/dev/null
-    
+
     # Cron job ekle
     (crontab -l 2>/dev/null; echo "0 0 * * * bash $SCRIPT_DIR/temizlikci-cron.sh >> $LOG_FILE 2>&1") | crontab -
-    
+
     echo ""
     echo -e "${GREEN}${BOLD}✓ Crontab başarıyla ayarlandı!${NC}"
     echo ""
@@ -248,7 +445,7 @@ setup_cron() {
     echo -e "${CYAN}Log dosyası:${NC} $LOG_FILE"
     echo ""
     log_message "Cron job kuruldu - Her gün 00:00'da otomatik temizleme aktif"
-    
+
     read -p "Devam etmek için Enter'a basın..."
 }
 
@@ -258,7 +455,7 @@ view_logs() {
     echo -e "${CYAN}${BOLD}  TEMİZLEME LOGLARI${NC}"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
+
     if [ ! -f "$LOG_FILE" ] || [ ! -s "$LOG_FILE" ]; then
         echo -e "${YELLOW}Log dosyası bulunamadı veya boş.${NC}"
     else
@@ -266,7 +463,7 @@ view_logs() {
         echo ""
         tail -n 50 "$LOG_FILE"
     fi
-    
+
     echo ""
     read -p "Devam etmek için Enter'a basın..."
 }
@@ -325,7 +522,7 @@ show_resource_usage() {
     top
 }
 
-# Boyut bazlı temizleme
+# Boyut bazlı temizleme (canlı panel ile)
 clean_by_size() {
     clear
     echo -e "${CYAN}${BOLD}  BOYUT BAZLI DOSYA TEMİZLEME${NC}"
@@ -349,7 +546,7 @@ clean_by_size() {
 
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Belirtilen boyuttan büyük dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo -e "${YELLOW}Belirtilen boyuttan büyük dosyalar tek geçişte taranıp doğrudan silinecektir. Silinenler ekranda canlı listelenir.${NC}"
     echo ""
     echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
@@ -361,40 +558,18 @@ clean_by_size() {
     fi
 
     echo ""
-    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
-    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
-
-    local deleted_count=0
-    local total_size=0
-
+    TASK_MODE="delete"
+    task_begin "BOYUT BAZLI TEMİZLEME (> $size_input)"
     log_message "=== Boyut bazlı temizleme başlatıldı - Minimum boyut: $size_input ==="
 
-    while IFS= read -r -d '' file; do
-        if [ -f "$file" ]; then
-            local file_size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
-            file_size=${file_size:-0}
-            if rm -f "$file" 2>/dev/null; then
-                deleted_count=$((deleted_count + 1))
-                total_size=$((total_size + file_size))
-                log_message "SİLİNDİ: $file (Boyut: $(numfmt --to=iec-i --suffix=B $file_size 2>/dev/null || echo "$file_size bytes"))"
-                if [ $((deleted_count % 10)) -eq 0 ]; then
-                    echo -ne "\r${GREEN}İşlenen dosya: $deleted_count${NC}"
-                fi
-            fi
-        fi
-    done < <(find /home/* -type f -size +"$size_input" -print0 2>/dev/null)
+    task_stream delete /home/* -type f -size +"$size_input"
 
-    echo ""
-    echo ""
-    echo -e "${GREEN}${BOLD}  ✓ İşlem Tamamlandı!${NC}"
-    echo -e "${GREEN}  ────────────────────────────────────────────────────────────${NC}"
-    echo -e "${GREEN}Silinen dosya sayısı:${NC} ${BOLD}$deleted_count${NC}"
-    echo -e "${GREEN}Toplam kazanılan alan:${NC} ${BOLD}$(numfmt --to=iec-i --suffix=B $total_size 2>/dev/null || echo "$total_size bytes")${NC}"
-    log_message "=== Boyut bazlı temizleme tamamlandı - Silinen: $deleted_count, Toplam alan: $total_size ==="
+    task_end
+    log_message "=== Boyut bazlı temizleme tamamlandı - Silinen: $TASK_COUNT, Toplam alan: $TASK_BYTES ==="
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Tarih bazlı temizleme
+# Tarih bazlı temizleme (canlı panel ile)
 clean_by_date() {
     clear
     echo -e "${CYAN}${BOLD}  TARİH BAZLI DOSYA TEMİZLEME${NC}"
@@ -412,7 +587,7 @@ clean_by_date() {
 
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}$days_input günden eski dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo -e "${YELLOW}$days_input günden eski dosyalar tek geçişte taranıp doğrudan silinecektir. Silinenler ekranda canlı listelenir.${NC}"
     echo ""
     echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
@@ -424,34 +599,18 @@ clean_by_date() {
     fi
 
     echo ""
-    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
-    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
-
-    local deleted_count=0
-
+    TASK_MODE="delete"
+    task_begin "TARİH BAZLI TEMİZLEME ($days_input günden eski)"
     log_message "=== Tarih bazlı temizleme başlatıldı - $days_input günden eski dosyalar ==="
 
-    while IFS= read -r -d '' file; do
-        if [ -f "$file" ]; then
-            if rm -f "$file" 2>/dev/null; then
-                deleted_count=$((deleted_count + 1))
-                log_message "SİLİNDİ: $file"
-                if [ $((deleted_count % 10)) -eq 0 ]; then
-                    echo -ne "\r${GREEN}İşlenen dosya: $deleted_count${NC}"
-                fi
-            fi
-        fi
-    done < <(find /home/* -type f -mtime +"$days_input" -print0 2>/dev/null)
+    task_stream delete /home/* -type f -mtime +"$days_input"
 
-    echo ""
-    echo ""
-    echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"
-    echo -e "${GREEN}Silinen dosya sayısı:${NC} ${BOLD}$deleted_count${NC}"
-    log_message "=== Tarih bazlı temizleme tamamlandı - Silinen: $deleted_count ==="
+    task_end
+    log_message "=== Tarih bazlı temizleme tamamlandı - Silinen: $TASK_COUNT ==="
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# En çok yer kaplayan dosyaları bul
+# En çok yer kaplayan dosyaları bul (spinner ile)
 find_largest_files() {
     clear
     echo -e "${CYAN}${BOLD}  EN ÇOK YER KAPLAYAN DOSYALAR${NC}"
@@ -459,22 +618,28 @@ find_largest_files() {
     echo ""
     echo -e "${YELLOW}Kaç dosya gösterilsin? (örn: 20):${NC} "
     read -r limit_input
-    
+
     if ! [[ "$limit_input" =~ ^[0-9]+$ ]]; then
         limit_input=20
     fi
-    
+
     echo ""
-    echo -e "${BLUE}En büyük $limit_input dosya aranıyor...${NC}"
-    echo ""
-    
-    find /home/* -type f -exec du -h {} + 2>/dev/null | sort -rh | head -n "$limit_input" | nl
-    
+    local tmp
+    tmp=$(mktemp)
+    run_spinner "Dosya boyutları hesaplanıyor" "$tmp" find /home/* -type f -exec du -h {} +
+
+    if [ -s "$tmp" ]; then
+        sort -rh "$tmp" | head -n "$limit_input" | nl
+    else
+        echo -e "${GREEN}✓ Dosya bulunamadı.${NC}"
+    fi
+    rm -f "$tmp"
+
     echo ""
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Boş dizinleri temizle
+# Boş dizinleri temizle (canlı panel ile)
 clean_empty_dirs() {
     clear
     echo -e "${CYAN}${BOLD}  BOŞ DİZİNLERİ TEMİZLEME${NC}"
@@ -482,7 +647,7 @@ clean_empty_dirs() {
     echo ""
 
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Boş dizinler tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo -e "${YELLOW}Boş dizinler tek geçişte taranıp doğrudan silinecektir. Silinenler ekranda canlı listelenir.${NC}"
     echo ""
     echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
@@ -494,30 +659,29 @@ clean_empty_dirs() {
     fi
 
     echo ""
-    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
-
-    local deleted_count=0
-
+    TASK_MODE="dirs"
+    task_begin "BOŞ DİZİN TEMİZLEME"
     log_message "=== Boş dizin temizleme başlatıldı ==="
 
-    while IFS= read -r -d '' dir; do
-        if rmdir "$dir" 2>/dev/null; then
-            deleted_count=$((deleted_count + 1))
-            log_message "SİLİNDİ (Dizin): $dir"
-            if [ $((deleted_count % 10)) -eq 0 ]; then
-                echo -ne "\r${GREEN}İşlenen dizin: $deleted_count${NC}"
-            fi
-        fi
-    done < <(find /home/* -depth -type d -empty -print0 2>/dev/null)
+    local total=0
+    local tur=1
+    while :; do
+        TASK_COUNT=0
+        task_stream dirs /home/* -depth -type d -empty
+        total=$((total + TASK_COUNT))
+        [ $TASK_COUNT -eq 0 ] && break
+        tur=$((tur + 1))
+        [ $tur -gt 5 ] && break
+        echo -e "${BLUE}  -- ${BOLD}${tur}. tur:${NC} ${BLUE}silinen dizinlerin boşalttığı üst dizinler kontrol ediliyor --${NC}"
+    done
+    TASK_COUNT=$total
 
-    echo ""
-    echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"
-    echo -e "${GREEN}Silinen boş dizin sayısı:${NC} ${BOLD}$deleted_count${NC}"
-    log_message "=== Boş dizin temizleme tamamlandı - Silinen: $deleted_count ==="
+    task_end
+    log_message "=== Boş dizin temizleme tamamlandı - Silinen: $TASK_COUNT ==="
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Dry-run modu
+# Dry-run modu (canlı panel ile, tüm eşleşmeler listelenir)
 dry_run_mode() {
     clear
     echo -e "${CYAN}${BOLD}  DRY-RUN MODU (SADECE GÖSTER)${NC}"
@@ -535,10 +699,10 @@ dry_run_mode() {
     echo ""
     echo -e "${CYAN}Seçiminiz:${NC} "
     read -r dry_choice
-    
+
     local patterns=""
     local description=""
-    
+
     case $dry_choice in
         1) patterns="backup-*.tar.gz"; description="Yedek Dosyaları" ;;
         2) patterns="*.gz"; description="Log Dosyaları" ;;
@@ -552,40 +716,21 @@ dry_run_mode() {
             return
             ;;
     esac
-    
+
     echo ""
-    echo -e "${BLUE}$description taranıyor...${NC}"
-    echo ""
-    
-    local total_size=0
-    local file_count=0
+    TASK_MODE="list"
+    task_begin "DRY-RUN: $description"
+
     local pattern_array=($patterns)
-    
     for pattern in "${pattern_array[@]}"; do
-        OLDIFS="$IFS"
-        IFS=$'\n'
-        for file in $(find /home/* -name "$pattern" -type f 2>/dev/null | head -100); do
-            IFS="$OLDIFS"
-            if [ -f "$file" ]; then
-                file_count=$((file_count + 1))
-                local file_size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
-                total_size=$((total_size + file_size))
-                echo -e "${YELLOW}[$file_count]${NC} $file ${CYAN}($(numfmt --to=iec-i --suffix=B $file_size 2>/dev/null || echo "$file_size bytes"))${NC}"
-            fi
-        done
-        IFS="$OLDIFS"
+        task_stream list /home/* -name "$pattern" -type f
     done
-    
-    echo ""
-    echo -e "${GREEN}  ────────────────────────────────────────────────────────────${NC}"
-    echo -e "${GREEN}Toplam dosya sayısı:${NC} ${BOLD}$file_count${NC} ${YELLOW}(liste kategori başına ilk 100 dosya ile sınırlıdır)${NC}"
-    echo -e "${GREEN}Toplam boyut:${NC} ${BOLD}$(numfmt --to=iec-i --suffix=B $total_size 2>/dev/null || echo "$total_size bytes")${NC}"
-    echo -e "${CYAN}Not:${NC} Bu modda dosyalar silinmedi, sadece gösterildi."
-    echo ""
+
+    task_end
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Kullanıcı bazlı temizleme
+# Kullanıcı bazlı temizleme (canlı panel ile)
 clean_by_user() {
     clear
     echo -e "${CYAN}${BOLD}  KULLANICI BAZLI TEMİZLEME${NC}"
@@ -634,7 +779,7 @@ clean_by_user() {
 
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}/home/$user_input dizinindeki $description tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo -e "${YELLOW}/home/$user_input dizinindeki $description tek geçişte taranıp doğrudan silinecektir. Silinenler ekranda canlı listelenir.${NC}"
     echo ""
     echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
@@ -646,110 +791,102 @@ clean_by_user() {
     fi
 
     echo ""
-    echo -e "${BLUE}/home/$user_input dizininde $description taranıyor ve temizleniyor...${NC}"
-
-    local deleted_count=0
-
+    TASK_MODE="delete"
+    task_begin "KULLANICI BAZLI TEMİZLEME: $user_input"
     log_message "=== Kullanıcı bazlı temizleme başlatıldı - Kullanıcı: $user_input, Kategori: $description ==="
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        while IFS= read -r -d '' file; do
-            if [ -f "$file" ]; then
-                if rm -f "$file" 2>/dev/null; then
-                    deleted_count=$((deleted_count + 1))
-                    log_message "SİLİNDİ: $file"
-                    if [ $((deleted_count % 10)) -eq 0 ]; then
-                        echo -ne "\r${GREEN}İşlenen dosya: $deleted_count${NC}"
-                    fi
-                fi
-            fi
-        done < <(find "/home/$user_input" -name "$pattern" -type f -print0 2>/dev/null)
+        task_stream delete "/home/$user_input" -name "$pattern" -type f
     done
 
-    echo ""
-    echo ""
-    echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"
-    echo -e "${GREEN}Silinen dosya sayısı:${NC} ${BOLD}$deleted_count${NC}"
-    log_message "=== Kullanıcı bazlı temizleme tamamlandı - Silinen: $deleted_count ==="
+    task_end
+    log_message "=== Kullanıcı bazlı temizleme tamamlandı - Silinen: $TASK_COUNT ==="
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Disk kullanım analizi
+# Disk kullanım analizi (spinner ile)
 disk_usage_analysis() {
     clear
     echo -e "${BLUE}${BOLD}  DİSK KULLANIM ANALİZİ${NC}"
     echo -e "${BLUE}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
+
     echo -e "${BLUE}Genel Disk Kullanımı:${NC}"
     df -h
     echo ""
-    
+
     echo -e "${BLUE}Kullanıcı Bazlı Disk Kullanımı:${NC}"
     echo ""
-    for user_dir in /home/*; do
-        if [ -d "$user_dir" ]; then
-            local user_name=$(basename "$user_dir")
-            local usage=$(du -sh "$user_dir" 2>/dev/null | cut -f1)
-            echo -e "${CYAN}$user_name:${NC} $usage"
-        fi
-    done
-    
+    local usage_tmp
+    usage_tmp=$(mktemp)
+    run_spinner "Kullanıcı dizin boyutları hesaplanıyor" "$usage_tmp" bash -c 'for d in /home/*; do [ -d "$d" ] && printf "%s %s\n" "$(basename "$d")" "$(du -sh "$d" 2>/dev/null | cut -f1)"; done'
+    while read -r uname usize; do
+        [ -n "$uname" ] && echo -e "  ${CYAN}$uname:${NC} $usize"
+    done < "$usage_tmp"
+    rm -f "$usage_tmp"
     echo ""
+
     echo -e "${BLUE}En Çok Yer Kaplayan 10 Dizin:${NC}"
-    du -h /home/* 2>/dev/null | sort -rh | head -10 | nl
-    
+    local top_tmp
+    top_tmp=$(mktemp)
+    run_spinner "Dizin boyutları hesaplanıyor" "$top_tmp" du -h /home/*
+    sort -rh "$top_tmp" | head -10 | nl
+    rm -f "$top_tmp"
+
     echo ""
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# İstatistik raporu
+# İstatistik rapor içeriği (stdout'a yazar; run_spinner dosyaya yönlendirir)
+stats_report() {
+    echo "═══════════════════════════════════════════════════════════════"
+    echo "  WEB SERVER TEMİZLEYİCİ - İSTATİSTİK RAPORU"
+    echo "  Oluşturulma Tarihi: $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "═══════════════════════════════════════════════════════════════"
+    echo ""
+    echo "DİSK KULLANIMI:"
+    echo "───────────────────────────────────────────────────────────────"
+    df -h
+    echo ""
+    echo "KULLANICI BAZLI KULLANIM:"
+    echo "───────────────────────────────────────────────────────────────"
+    for user_dir in /home/*; do
+        if [ -d "$user_dir" ]; then
+            echo "$(basename "$user_dir"): $(du -sh "$user_dir" 2>/dev/null | cut -f1)"
+        fi
+    done
+    echo ""
+    echo "DOSYA TÜRÜ BAZLI SAYILAR:"
+    echo "───────────────────────────────────────────────────────────────"
+    echo "Yedek Dosyaları (.tar.gz backup-*): $(find /home/* -name 'backup-*.tar.gz' -type f 2>/dev/null | wc -l)"
+    echo "Log Dosyaları (.gz): $(find /home/* -name '*.gz' -type f 2>/dev/null | wc -l)"
+    echo "Zip Dosyaları: $(find /home/* -name '*.zip' -type f 2>/dev/null | wc -l)"
+    echo "Rar Dosyaları: $(find /home/* -name '*.rar' -type f 2>/dev/null | wc -l)"
+    echo "MP3 Dosyaları: $(find /home/* -name '*.mp3' -type f 2>/dev/null | wc -l)"
+    echo "MP4 Dosyaları: $(find /home/* -name '*.mp4' -type f 2>/dev/null | wc -l)"
+    echo "EXE Dosyaları: $(find /home/* -name '*.exe' -type f 2>/dev/null | wc -l)"
+    echo ""
+    echo "EN BÜYÜK 20 DOSYA:"
+    echo "───────────────────────────────────────────────────────────────"
+    find /home/* -type f -exec du -h {} + 2>/dev/null | sort -rh | head -20
+    echo ""
+    echo "BOŞ DİZİN SAYISI:"
+    echo "───────────────────────────────────────────────────────────────"
+    echo "$(find /home/* -type d -empty 2>/dev/null | wc -l) boş dizin bulundu"
+}
+
+# İstatistik raporu (spinner ile)
 generate_statistics() {
     clear
     echo -e "${BLUE}${BOLD}  İSTATİSTİK RAPORU OLUŞTURMA${NC}"
     echo -e "${BLUE}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
+
     local report_file="/root/temizlikci-rapor-$(date +%Y%m%d_%H%M%S).txt"
-    
-    {
-        echo "═══════════════════════════════════════════════════════════════"
-        echo "  WEB SERVER TEMİZLEYİCİ - İSTATİSTİK RAPORU"
-        echo "  Oluşturulma Tarihi: $(date '+%Y-%m-%d %H:%M:%S')"
-        echo "═══════════════════════════════════════════════════════════════"
-        echo ""
-        echo "DİSK KULLANIMI:"
-        echo "───────────────────────────────────────────────────────────────"
-        df -h
-        echo ""
-        echo "KULLANICI BAZLI KULLANIM:"
-        echo "───────────────────────────────────────────────────────────────"
-        for user_dir in /home/*; do
-            if [ -d "$user_dir" ]; then
-                echo "$(basename "$user_dir"): $(du -sh "$user_dir" 2>/dev/null | cut -f1)"
-            fi
-        done
-        echo ""
-        echo "DOSYA TÜRÜ BAZLI SAYILAR:"
-        echo "───────────────────────────────────────────────────────────────"
-        echo "Yedek Dosyaları (.tar.gz backup-*): $(find /home/* -name 'backup-*.tar.gz' -type f 2>/dev/null | wc -l)"
-        echo "Log Dosyaları (.gz): $(find /home/* -name '*.gz' -type f 2>/dev/null | wc -l)"
-        echo "Zip Dosyaları: $(find /home/* -name '*.zip' -type f 2>/dev/null | wc -l)"
-        echo "Rar Dosyaları: $(find /home/* -name '*.rar' -type f 2>/dev/null | wc -l)"
-        echo "MP3 Dosyaları: $(find /home/* -name '*.mp3' -type f 2>/dev/null | wc -l)"
-        echo "MP4 Dosyaları: $(find /home/* -name '*.mp4' -type f 2>/dev/null | wc -l)"
-        echo "EXE Dosyaları: $(find /home/* -name '*.exe' -type f 2>/dev/null | wc -l)"
-        echo ""
-        echo "EN BÜYÜK 20 DOSYA:"
-        echo "───────────────────────────────────────────────────────────────"
-        find /home/* -type f -exec du -h {} + 2>/dev/null | sort -rh | head -20
-        echo ""
-        echo "BOŞ DİZİN SAYISI:"
-        echo "───────────────────────────────────────────────────────────────"
-        echo "$(find /home/* -type d -empty 2>/dev/null | wc -l) boş dizin bulundu"
-    } > "$report_file"
-    
+
+    run_spinner "Rapor oluşturuluyor" "$report_file" stats_report
+
     echo -e "${GREEN}${BOLD}✓ Rapor oluşturuldu!${NC}"
     echo -e "${CYAN}Rapor dosyası:${NC} $report_file"
     echo ""
@@ -758,27 +895,24 @@ generate_statistics() {
     read -p "Devam etmek için Enter'a basın..."
 }
 
-# Kullanıcı bazlı disk kullanımı
+# Kullanıcı bazlı disk kullanımı (spinner ile)
 user_disk_usage() {
     clear
     echo -e "${BLUE}${BOLD}  KULLANICI BAZLI DİSK KULLANIMI${NC}"
     echo -e "${BLUE}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
+
     echo -e "${BLUE}Kullanıcı Dizin Boyutları:${NC}"
     echo ""
+    local tmp
+    tmp=$(mktemp)
+    run_spinner "Kullanıcı disk kullanımı hesaplanıyor" "$tmp" bash -c 'for d in /home/*; do [ -d "$d" ] && printf "%-20s %15s %15s\n" "$(basename "$d")" "$(du -sh "$d" 2>/dev/null | cut -f1)" "$(find "$d" -type f 2>/dev/null | wc -l)"; done'
+
     printf "%-20s %15s %15s\n" "Kullanıcı" "Boyut" "Dosya Sayısı"
     echo "───────────────────────────────────────────────────────────────"
-    
-    for user_dir in /home/*; do
-        if [ -d "$user_dir" ]; then
-            local user_name=$(basename "$user_dir")
-            local size=$(du -sh "$user_dir" 2>/dev/null | cut -f1)
-            local file_count=$(find "$user_dir" -type f 2>/dev/null | wc -l)
-            printf "%-20s %15s %15s\n" "$user_name" "$size" "$file_count"
-        fi
-    done | sort -k2 -hr
-    
+    sort -k2 -hr "$tmp"
+    rm -f "$tmp"
+
     echo ""
     read -p "Devam etmek için Enter'a basın..."
 }
@@ -790,7 +924,7 @@ main() {
         show_menu
         echo -ne "${CYAN}${BOLD}Seçiminiz: ${NC}"
         read -r secenek
-        
+
         case $secenek in
             0)
                 update_script

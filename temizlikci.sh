@@ -353,7 +353,7 @@ clean_files() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream delete "TaranÃ±yor: $pattern" /home/* -name "$pattern" -type f
+        task_stream delete "Taraniyor: $pattern" /home/* -name "$pattern" -type f
     done
 
     task_end
@@ -565,7 +565,7 @@ clean_by_size() {
     task_begin "BOYUT BAZLI TEMİZLEME (> $size_input)"
     log_message "=== Boyut bazlı temizleme başlatıldı - Minimum boyut: $size_input ==="
 
-    task_stream delete "TaranÃ±yor: boyutu $size_input Ã¼zeri dosyalar" /home/* -type f -size +"$size_input"
+    task_stream delete "Taraniyor: boyutu $size_input uzeri dosyalar" /home/* -type f -size +"$size_input"
 
     task_end
     log_message "=== Boyut bazlı temizleme tamamlandı - Silinen: $TASK_COUNT, Toplam alan: $TASK_BYTES ==="
@@ -606,7 +606,7 @@ clean_by_date() {
     task_begin "TARİH BAZLI TEMİZLEME ($days_input günden eski)"
     log_message "=== Tarih bazlı temizleme başlatıldı - $days_input günden eski dosyalar ==="
 
-    task_stream delete "TaranÃ±yor: $days_input gÃ¼nden eski dosyalar" /home/* -type f -mtime +"$days_input"
+    task_stream delete "Taraniyor: $days_input gunden eski dosyalar" /home/* -type f -mtime +"$days_input"
 
     task_end
     log_message "=== Tarih bazlı temizleme tamamlandı - Silinen: $TASK_COUNT ==="
@@ -670,7 +670,7 @@ clean_empty_dirs() {
     local tur=1
     while :; do
         TASK_COUNT=0
-        task_stream dirs "BoÅ dizinler taranÃ±yor" /home/* -depth -type d -empty
+        task_stream dirs "Bos dizinler taraniyor" /home/* -depth -type d -empty
         total=$((total + TASK_COUNT))
         [ $TASK_COUNT -eq 0 ] && break
         tur=$((tur + 1))
@@ -726,7 +726,7 @@ dry_run_mode() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream list "TaranÃ±yor: $pattern" /home/* -name "$pattern" -type f
+        task_stream list "Taraniyor: $pattern" /home/* -name "$pattern" -type f
     done
 
     task_end
@@ -800,7 +800,7 @@ clean_by_user() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream delete "TaranÃ±yor: $pattern" "/home/$user_input" -name "$pattern" -type f
+        task_stream delete "Taraniyor: $pattern" "/home/$user_input" -name "$pattern" -type f
     done
 
     task_end

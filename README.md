@@ -298,6 +298,10 @@ bash temizlikci.sh
 - ✨ Onay sorusunda "evet" cevabı da kabul ediliyor
 - ✨ Dry-run modunda 100 dosyalık liste sınırı kullanıcıya bildiriliyor
 - 📝 Versiyon bilgileri (başlık, değişken, README) senkronize edildi
+- ⚡ Temizlik akışı tek geçişe indirildi: onay öncesi ayrı tarama/sayım beklemesi kaldırıldı (büyük sunucularda SSH kopması/timeout sorunu giderildi)
+- ✨ Onay adımı sadeleştirildi: artık yalnızca "Emin misiniz?" sorusu soruluyor, onay sonrası tarama+silme tek seferde yapılıyor
+- 🛡️ Dosya yolları -print0 ile güvenli okunuyor (boşluk ve özel karakter içeren dosya adları da güvenle siliniyor)
+- ⚡ Boş dizinler -depth ile iç içe dizinler dahil tek geçişte siliniyor
 
 ### Versiyon 2.0.0 (26 Ocak 2026)
 - ✨ Modern ve renkli arayüz eklendi

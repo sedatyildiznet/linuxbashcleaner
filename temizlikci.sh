@@ -104,60 +104,40 @@ clean_files() {
     local category="$1"
     local patterns="$2"
     local description="$3"
-    
+
     clear
     echo -e "${CYAN}${BOLD}  $description${NC}"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
-    # Dosya sayısını kontrol et
-    local total_count=0
-    local pattern_array=($patterns)
-    
-    echo -e "${BLUE}Taranıyor...${NC}"
-    for pattern in "${pattern_array[@]}"; do
-        local count=$(count_files "$pattern")
-        total_count=$((total_count + count))
-    done
-    
-    if [ $total_count -eq 0 ]; then
-        echo -e "${GREEN}✓ Temizlenecek dosya bulunamadı.${NC}"
-        echo ""
-        read -p "Devam etmek için Enter'a basın..."
-        return
-    fi
-    
-    echo -e "${YELLOW}Bulunan dosya sayısı: ${BOLD}$total_count${NC}"
-    echo ""
+
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
+    echo -e "${YELLOW}Dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo ""
+    echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
-    
+
     if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
-    echo -e "${BLUE}Temizleniyor...${NC}"
-    
+    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
+    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
+
     local deleted_count=0
     local error_count=0
-    
-    # Log başlangıcı
+
     log_message "=== $description başlatıldı ==="
-    
+
+    local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        OLDIFS="$IFS"
-        IFS=$'\n'
-        for file in $(find /home/* -name "$pattern" -type f 2>/dev/null); do
-            IFS="$OLDIFS"
+        while IFS= read -r -d '' file; do
             if [ -f "$file" ]; then
                 if rm -f "$file" 2>/dev/null; then
                     deleted_count=$((deleted_count + 1))
                     log_message "SİLİNDİ: $file"
-                    # İlerleme göstergesi
                     if [ $((deleted_count % 10)) -eq 0 ]; then
                         echo -ne "\r${GREEN}İşlenen dosya: $deleted_count${NC}"
                     fi
@@ -166,10 +146,9 @@ clean_files() {
                     log_message "HATA: $file silinemedi"
                 fi
             fi
-        done
-        IFS="$OLDIFS"
+        done < <(find /home/* -name "$pattern" -type f -print0 2>/dev/null)
     done
-    
+
     echo ""
     echo -e "${GREEN}${BOLD}  ✓ İşlem Tamamlandı!${NC}"
     echo -e "${GREEN}  ────────────────────────────────────────────────────────────${NC}"
@@ -179,9 +158,9 @@ clean_files() {
     fi
     echo -e "${CYAN}Detaylı log:${NC} $LOG_FILE"
     echo ""
-    
+
     log_message "=== $description tamamlandı - Silinen: $deleted_count, Hata: $error_count ==="
-    
+
     read -p "Devam etmek için Enter'a basın..."
 }
 
@@ -355,7 +334,7 @@ clean_by_size() {
     echo -e "${BLUE}Örnek: 100M (100MB), 1G (1GB), 500M (500MB)${NC}"
     echo -e "${YELLOW}Minimum dosya boyutu giriniz (örn: 100M):${NC} "
     read -r size_input
-    
+
     if [ -z "$size_input" ]; then
         echo -e "${RED}Boyut girilmedi!${NC}"
         sleep 2
@@ -367,42 +346,33 @@ clean_by_size() {
         sleep 2
         return
     fi
-    
-    echo ""
-    echo -e "${BLUE}Taranıyor...${NC}"
-    local count=$(find /home/* -type f -size +"$size_input" 2>/dev/null | wc -l)
-    
-    if [ $count -eq 0 ]; then
-        echo -e "${GREEN}✓ Belirtilen boyuttan büyük dosya bulunamadı.${NC}"
-        read -p "Devam etmek için Enter'a basın..."
-        return
-    fi
-    
-    echo -e "${YELLOW}Bulunan dosya sayısı: ${BOLD}$count${NC}"
+
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
+    echo -e "${YELLOW}Belirtilen boyuttan büyük dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo ""
+    echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
-    
+
     if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
-    echo -e "${BLUE}Temizleniyor...${NC}"
+    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
+    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
+
     local deleted_count=0
     local total_size=0
-    
+
     log_message "=== Boyut bazlı temizleme başlatıldı - Minimum boyut: $size_input ==="
-    
-    OLDIFS="$IFS"
-    IFS=$'\n'
-    for file in $(find /home/* -type f -size +"$size_input" 2>/dev/null); do
-        IFS="$OLDIFS"
+
+    while IFS= read -r -d '' file; do
         if [ -f "$file" ]; then
             local file_size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
+            file_size=${file_size:-0}
             if rm -f "$file" 2>/dev/null; then
                 deleted_count=$((deleted_count + 1))
                 total_size=$((total_size + file_size))
@@ -412,9 +382,8 @@ clean_by_size() {
                 fi
             fi
         fi
-    done
-    IFS="$OLDIFS"
-    
+    done < <(find /home/* -type f -size +"$size_input" -print0 2>/dev/null)
+
     echo ""
     echo ""
     echo -e "${GREEN}${BOLD}  ✓ İşlem Tamamlandı!${NC}"
@@ -434,45 +403,35 @@ clean_by_date() {
     echo -e "${BLUE}Örnek: 30 (30 günden eski), 90 (90 günden eski)${NC}"
     echo -e "${YELLOW}Kaç günden eski dosyalar temizlensin? (örn: 30):${NC} "
     read -r days_input
-    
+
     if ! [[ "$days_input" =~ ^[0-9]+$ ]]; then
         echo -e "${RED}Geçersiz gün sayısı!${NC}"
         sleep 2
         return
     fi
-    
-    echo ""
-    echo -e "${BLUE}Taranıyor...${NC}"
-    local count=$(find /home/* -type f -mtime +"$days_input" 2>/dev/null | wc -l)
-    
-    if [ $count -eq 0 ]; then
-        echo -e "${GREEN}✓ Belirtilen tarihten eski dosya bulunamadı.${NC}"
-        read -p "Devam etmek için Enter'a basın..."
-        return
-    fi
-    
-    echo -e "${YELLOW}Bulunan dosya sayısı: ${BOLD}$count${NC}"
+
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
+    echo -e "${YELLOW}$days_input günden eski dosyalar tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo ""
+    echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
-    
+
     if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
-    echo -e "${BLUE}Temizleniyor...${NC}"
+    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
+    echo -e "${BLUE}(büyük sunucularda bu işlem birkaç dakika sürebilir, lütfen bekleyin)${NC}"
+
     local deleted_count=0
-    
+
     log_message "=== Tarih bazlı temizleme başlatıldı - $days_input günden eski dosyalar ==="
-    
-    OLDIFS="$IFS"
-    IFS=$'\n'
-    for file in $(find /home/* -type f -mtime +"$days_input" 2>/dev/null); do
-        IFS="$OLDIFS"
+
+    while IFS= read -r -d '' file; do
         if [ -f "$file" ]; then
             if rm -f "$file" 2>/dev/null; then
                 deleted_count=$((deleted_count + 1))
@@ -482,9 +441,8 @@ clean_by_date() {
                 fi
             fi
         fi
-    done
-    IFS="$OLDIFS"
-    
+    done < <(find /home/* -type f -mtime +"$days_input" -print0 2>/dev/null)
+
     echo ""
     echo ""
     echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"
@@ -522,47 +480,36 @@ clean_empty_dirs() {
     echo -e "${CYAN}${BOLD}  BOŞ DİZİNLERİ TEMİZLEME${NC}"
     echo -e "${CYAN}  ────────────────────────────────────────────────────────────${NC}"
     echo ""
-    
-    echo -e "${BLUE}Taranıyor...${NC}"
-    local count=$(find /home/* -type d -empty 2>/dev/null | wc -l)
-    
-    if [ $count -eq 0 ]; then
-        echo -e "${GREEN}✓ Boş dizin bulunamadı.${NC}"
-        read -p "Devam etmek için Enter'a basın..."
-        return
-    fi
-    
-    echo -e "${YELLOW}Bulunan boş dizin sayısı: ${BOLD}$count${NC}"
-    echo ""
+
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
+    echo -e "${YELLOW}Boş dizinler tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo ""
+    echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
-    
+
     if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
-    echo -e "${BLUE}Temizleniyor...${NC}"
+    echo -e "${BLUE}Taranıyor ve temizleniyor...${NC}"
+
     local deleted_count=0
-    
+
     log_message "=== Boş dizin temizleme başlatıldı ==="
-    
-    OLDIFS="$IFS"
-    IFS=$'\n'
-    for dir in $(find /home/* -type d -empty 2>/dev/null); do
-        IFS="$OLDIFS"
-        if [ -d "$dir" ] && [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
-            if rmdir "$dir" 2>/dev/null; then
-                deleted_count=$((deleted_count + 1))
-                log_message "SİLİNDİ (Dizin): $dir"
+
+    while IFS= read -r -d '' dir; do
+        if rmdir "$dir" 2>/dev/null; then
+            deleted_count=$((deleted_count + 1))
+            log_message "SİLİNDİ (Dizin): $dir"
+            if [ $((deleted_count % 10)) -eq 0 ]; then
+                echo -ne "\r${GREEN}İşlenen dizin: $deleted_count${NC}"
             fi
         fi
-    done
-    IFS="$OLDIFS"
-    
+    done < <(find /home/* -depth -type d -empty -print0 2>/dev/null)
+
     echo ""
     echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"
     echo -e "${GREEN}Silinen boş dizin sayısı:${NC} ${BOLD}$deleted_count${NC}"
@@ -649,13 +596,13 @@ clean_by_user() {
     echo ""
     echo -e "${YELLOW}Kullanıcı adını giriniz (örn: user1):${NC} "
     read -r user_input
-    
+
     if [ -z "$user_input" ] || [ ! -d "/home/$user_input" ]; then
         echo -e "${RED}Geçersiz kullanıcı adı!${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
     echo -e "${YELLOW}Hangi dosya türlerini temizlemek istersiniz?${NC}"
     echo -e "${GREEN}  (1)${NC} Yedek Dosyaları"
@@ -667,10 +614,10 @@ clean_by_user() {
     echo ""
     echo -e "${CYAN}Seçiminiz:${NC} "
     read -r user_choice
-    
+
     local patterns=""
     local description=""
-    
+
     case $user_choice in
         1) patterns="backup-*.tar.gz"; description="Yedek Dosyaları" ;;
         2) patterns="*.gz"; description="Log Dosyaları" ;;
@@ -684,47 +631,30 @@ clean_by_user() {
             return
             ;;
     esac
-    
-    echo ""
-    echo -e "${BLUE}/home/$user_input dizininde $description taranıyor...${NC}"
-    
-    local total_count=0
-    local pattern_array=($patterns)
-    
-    for pattern in "${pattern_array[@]}"; do
-        local count=$(find "/home/$user_input" -name "$pattern" -type f 2>/dev/null | wc -l)
-        total_count=$((total_count + count))
-    done
-    
-    if [ $total_count -eq 0 ]; then
-        echo -e "${GREEN}✓ Temizlenecek dosya bulunamadı.${NC}"
-        read -p "Devam etmek için Enter'a basın..."
-        return
-    fi
-    
-    echo -e "${YELLOW}Bulunan dosya sayısı: ${BOLD}$total_count${NC}"
+
     echo ""
     echo -e "${RED}${BOLD}UYARI: Bu işlem geri alınamaz!${NC}"
-    echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
+    echo -e "${YELLOW}/home/$user_input dizinindeki $description tek geçişte taranıp doğrudan silinecektir.${NC}"
+    echo ""
+    echo -e "${YELLOW}Emin misiniz? (e/h):${NC} "
     read -r confirmation
-    
+
     if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
     fi
-    
+
     echo ""
-    echo -e "${BLUE}Temizleniyor...${NC}"
+    echo -e "${BLUE}/home/$user_input dizininde $description taranıyor ve temizleniyor...${NC}"
+
     local deleted_count=0
-    
+
     log_message "=== Kullanıcı bazlı temizleme başlatıldı - Kullanıcı: $user_input, Kategori: $description ==="
-    
+
+    local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        OLDIFS="$IFS"
-        IFS=$'\n'
-        for file in $(find "/home/$user_input" -name "$pattern" -type f 2>/dev/null); do
-            IFS="$OLDIFS"
+        while IFS= read -r -d '' file; do
             if [ -f "$file" ]; then
                 if rm -f "$file" 2>/dev/null; then
                     deleted_count=$((deleted_count + 1))
@@ -734,10 +664,9 @@ clean_by_user() {
                     fi
                 fi
             fi
-        done
-        IFS="$OLDIFS"
+        done < <(find "/home/$user_input" -name "$pattern" -type f -print0 2>/dev/null)
     done
-    
+
     echo ""
     echo ""
     echo -e "${GREEN}${BOLD}✓ İşlem Tamamlandı!${NC}"

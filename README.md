@@ -104,6 +104,8 @@ chmod +x temizlikci.sh
 bash temizlikci.sh
 ```
 
+> **Not:** Script bash gerektirir; yanlışlıkla "sh temizlikci.sh" ile çağrılırsa otomatik olarak bash'a geçer. Terminalde Türkçe karakterlerin doğru görünmesi için PuTTY'de **Window → Translation → Remote character set: UTF-8** seçin.
+
 ### Manuel Kurulum
 
 1. Script dosyalarını indirin:
@@ -302,6 +304,7 @@ bash temizlikci.sh
 - ✨ Boyut girişi doğrulaması eklendi; onay sorusunda "evet" cevabı da kabul ediliyor
 - 📝 Dry-run modu tüm eşleşmeleri listeliyor (eski 100 dosya sınırı kaldırıldı)
 - 📊 Analiz ve raporlama seçenekleri (13, 24, 25, 26) ve güncelleme indirmeleri ilerleme göstergesiyle çalışıyor
+- 🛡️ sh ile çağrılırsa script otomatik bash'a geçer (POSIX sh uyumsuzluğu giderildi)
 - 📝 Versiyon bilgileri (başlık, değişken, README) senkronize edildi
 
 ### Versiyon 2.0.0 (26 Ocak 2026)

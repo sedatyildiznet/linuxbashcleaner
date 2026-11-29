@@ -7,6 +7,20 @@
 # GitHub: https://github.com/sedatyildiznet/linuxbashcleaner
 #
 
+# sh (POSIX) ile cagrildiginda otomatik olarak bash'a gecilir;
+# aksi halde process substitution vb. bash ozellikleri hata verir
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec bash "$0" "$@"
+fi
+
+# Terminalde Turkce/UTF-8 karakterlerin duzgun goruntulenmesi icin
+# (C.UTF-8 yoksa mevcut yerel ayar korunur; PuTTY tarafinda
+#  Window > Translation > UTF-8 secilmelidir)
+if locale -a 2>/dev/null | grep -qi "^C\.UTF-8\|^C\.utf8"; then
+    export LANG=C.UTF-8
+    export LC_ALL=C.UTF-8
+fi
+
 # Renk tanımlamaları
 RED='\033[0;31m'
 GREEN='\033[0;32m'

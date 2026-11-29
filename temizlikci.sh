@@ -2,7 +2,7 @@
 #
 # Linux Bash Cleaner - Web Server Temizleyici
 # Geliştirici: Sedat Yıldız
-# Versiyon: 2.3.0
+# Versiyon: 2.2.0
 # Güncelleme Tarihi: 29.11.2026
 # GitHub: https://github.com/sedatyildiznet/linuxbashcleaner
 #
@@ -19,7 +19,7 @@ NC='\033[0m' # No Color
 BOLD='\033[1m'
 
 # Versiyon bilgisi
-VERSION="2.3.0"
+VERSION="2.2.0"
 VERSION_DATE="29.11.2026"
 
 # Log dosyası yolu
@@ -40,10 +40,15 @@ TASK_TITLE=""
 
 # Boyut formatlama ( insan-okur GB/MB )
 fmt_bytes() {
-    if [ -n "${1:-}" ]; then
-        numfmt --to=iec-i --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0} bytes"
+    local b="${1:-0}"
+    if [ "$b" -lt 1024 ]; then
+        echo "${b}B"
+    elif [ "$b" -lt 1048576 ]; then
+        echo "$(( b / 1024 ))KiB"
+    elif [ "$b" -lt 1073741824 ]; then
+        echo "$(( b / 1048576 ))MiB"
     else
-        echo "0 bytes"
+        echo "$(( b / 1073741824 ))GiB"
     fi
 }
 
@@ -122,7 +127,8 @@ show_menu() {
 # Log fonksiyonu
 log_message() {
     local message="$1"
-    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    local timestamp
+    printf -v timestamp '%(%Y-%m-%d %H:%M:%S)T' -1
     echo "[$timestamp] $message" >> "$LOG_FILE"
 }
 
@@ -176,7 +182,7 @@ task_tick() {
     else
         stats="Silinen: ${GREEN}${BOLD}${TASK_COUNT}${NC}"
     fi
-    printf "\r\033[K  ${CYAN}%s${NC} ${BLUE}Çalışıyor...${NC} ${YELLOW}│${NC} %b ${YELLOW}│${NC} ${WHITE}%s${NC}   " "$frame" "$stats" "$(fmt_elapsed $elapsed)"
+    printf "\r\033[K  ${CYAN}%s${NC} ${BLUE}%s...${NC} ${YELLOW}|${NC} %b ${YELLOW}|${NC} ${WHITE}%s${NC}   " "$frame" "${TASK_LABEL:-Çalışıyor}" "$stats" "$(fmt_elapsed $elapsed)"
 }
 
 # Görev sonu: durum çizgisini temizle, çerçeveli özet göster
@@ -249,17 +255,15 @@ task_process() {
 # Kullanım: task_stream MODE /find/argümanları...
 task_stream() {
     local mode="$1"
-    shift
-    local fifo chunk partial rc path pid
-    fifo="/tmp/temizlikci-fifo.$$"
-    rm -f "$fifo"
-    mkfifo "$fifo"
-    find "$@" -print0 > "$fifo" 2>/dev/null &
-    pid=$!
+    local label="$2"
+    shift 2
+    TASK_LABEL="$label"
+    local chunk partial rc path
     partial=""
+    exec 9< <(find "$@" -print0 2>/dev/null)
     while :; do
         chunk=""
-        IFS= read -r -d '' -t 0.25 chunk
+        IFS= read -r -d '' -t 0.25 -u 9 chunk
         rc=$?
         if [ $rc -eq 0 ]; then
             path="${partial}${chunk}"
@@ -267,34 +271,15 @@ task_stream() {
             task_process "$mode" "$path"
         elif [ $rc -gt 128 ]; then
             partial="${partial}${chunk}"
-            if ! kill -0 "$pid" 2>/dev/null; then
-                chunk=""
-                IFS= read -r -d '' chunk
-                rc=$?
-                if [ $rc -eq 0 ]; then
-                    path="${partial}${chunk}"
-                    partial=""
-                    task_process "$mode" "$path"
-                    while IFS= read -r -d '' chunk; do
-                        task_process "$mode" "$chunk"
-                    done
-                    break
-                elif [ -n "${partial}${chunk}" ]; then
-                    task_process "$mode" "${partial}${chunk}"
-                    break
-                else
-                    break
-                fi
-            fi
+            task_tick
         else
             if [ -n "${partial}${chunk}" ]; then
                 task_process "$mode" "${partial}${chunk}"
             fi
             break
         fi
-    done < "$fifo"
-    wait "$pid" 2>/dev/null
-    rm -f "$fifo"
+    done
+    exec 9<&-
 }
 
 # Uzun süren tek atımlık komutlar için spinner
@@ -350,7 +335,7 @@ clean_files() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream delete /home/* -name "$pattern" -type f
+        task_stream delete "TaranÃ±yor: $pattern" /home/* -name "$pattern" -type f
     done
 
     task_end
@@ -562,7 +547,7 @@ clean_by_size() {
     task_begin "BOYUT BAZLI TEMİZLEME (> $size_input)"
     log_message "=== Boyut bazlı temizleme başlatıldı - Minimum boyut: $size_input ==="
 
-    task_stream delete /home/* -type f -size +"$size_input"
+    task_stream delete "TaranÃ±yor: boyutu $size_input Ã¼zeri dosyalar" /home/* -type f -size +"$size_input"
 
     task_end
     log_message "=== Boyut bazlı temizleme tamamlandı - Silinen: $TASK_COUNT, Toplam alan: $TASK_BYTES ==="
@@ -603,7 +588,7 @@ clean_by_date() {
     task_begin "TARİH BAZLI TEMİZLEME ($days_input günden eski)"
     log_message "=== Tarih bazlı temizleme başlatıldı - $days_input günden eski dosyalar ==="
 
-    task_stream delete /home/* -type f -mtime +"$days_input"
+    task_stream delete "TaranÃ±yor: $days_input gÃ¼nden eski dosyalar" /home/* -type f -mtime +"$days_input"
 
     task_end
     log_message "=== Tarih bazlı temizleme tamamlandı - Silinen: $TASK_COUNT ==="
@@ -667,7 +652,7 @@ clean_empty_dirs() {
     local tur=1
     while :; do
         TASK_COUNT=0
-        task_stream dirs /home/* -depth -type d -empty
+        task_stream dirs "BoÅ dizinler taranÃ±yor" /home/* -depth -type d -empty
         total=$((total + TASK_COUNT))
         [ $TASK_COUNT -eq 0 ] && break
         tur=$((tur + 1))
@@ -723,7 +708,7 @@ dry_run_mode() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream list /home/* -name "$pattern" -type f
+        task_stream list "TaranÃ±yor: $pattern" /home/* -name "$pattern" -type f
     done
 
     task_end
@@ -797,7 +782,7 @@ clean_by_user() {
 
     local pattern_array=($patterns)
     for pattern in "${pattern_array[@]}"; do
-        task_stream delete "/home/$user_input" -name "$pattern" -type f
+        task_stream delete "TaranÃ±yor: $pattern" "/home/$user_input" -name "$pattern" -type f
     done
 
     task_end

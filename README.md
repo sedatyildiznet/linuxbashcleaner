@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey.svg)
 <img src="https://img.shields.io/liberapay/patrons/sedat.svg?logo=liberapay">
@@ -35,7 +35,7 @@ Hosting firmalarının en büyük sorunlarından biri, müşterilerin hosting he
 
 **Linux Bash Cleaner**, bu sorunu çözmek için geliştirilmiş profesyonel bir temizleme aracıdır. Script, sunucunuzdaki gereksiz dosyaları kategorilere ayırarak temizler ve detaylı loglama yapar.
 
-**Mevcut Versiyon**: v2.3.0 (29 Kasım 2026)
+**Mevcut Versiyon**: v2.2.0 (29 Kasım 2026)
 
 ### ✨ Temel Avantajlar
 
@@ -289,28 +289,20 @@ bash temizlikci.sh
 
 ## 🔄 Güncellemeler
 
-### Versiyon 2.3.0 (29 Kasım 2026)
-- 🎨 **Canlı işlem paneli**: tüm temizleme seçeneklerinde çerçeveli işlem başlığı, silinen/görüntülenen her dosyanın canlı listesi ve animasyonlu durum çizgisi (spinner + silinen sayısı + kazanılan alan + süre)
-- 🔗 **SSH kopması köklü çözüm**: uzun süren taramalarda terminal artık hareketsiz kalmıyor; durum çizgisi 0,25 saniyede bir güncellenerek bağlantının atıl kalmasını önlüyor
-- 📊 Analiz ve raporlama seçeneklerine (13, 24, 25, 26) ilerleme göstergesi (spinner) eklendi
-- 🔄 Güncelleme indirmeleri sırasında da ilerleme gösteriliyor
-- ⚡ Boş dizin temizleme artık çok turlu: silinen dizinlerin boşalttığı üst dizinler de otomatik yakalanıyor
-- 🛡️ NUL ayrımlı FIFO akışı ile dosya adları güvenle okunuyor; kesik okumalar doğru birleştiriliyor
-- 📝 Dry-run modu artık tüm eşleşmeleri listeliyor (eski 100 dosya sınırı kaldırıldı)
-
 ### Versiyon 2.2.0 (29 Kasım 2026)
+- 🎨 **Canlı işlem paneli**: tüm temizleme seçeneklerinde çerçeveli işlem başlığı, silinen/görüntülenen her dosyanın canlı listesi ve animasyonlu durum çizgisi (spinner + işlenen sayısı + kazanılan alan + süre)
+- 🔗 **SSH kopmasına köklü çözüm**: ekran her aşamada 0,25 saniyede bir güncellenir; tarama sırasında bile terminal hareketsiz kalmaz, hangi desenin tarandığı durum çizgisinde gösterilir
 - 🐛 Güncelleme fonksiyonu düzeltildi: hatalı indirme adresi (raw.github.com/sedatabase) doğru hesaba (raw.githubusercontent.com/sedatyildiznet) yönlendirildi
-- 🐛 Linux'ta dosya boyutu hesaplama hatası giderildi: stat çağrısı artık önce GNU/Linux sözdizimini kullanıyor (boyut bazlı temizleme ve dry-run raporlarında alan hesabı doğru)
+- 🐛 Linux'ta dosya boyutu hesaplama hatası giderildi: stat çağrısı artık önce GNU/Linux sözdizimini kullanıyor
 - 🐛 Cron script sayaç hatası düzeltildi: 255+ dosya silindiğinde toplam sayacın yanlış raporlanması giderildi
+- ⚡ Temizlik akışı tek geçişe indirildi: onay öncesi ayrı tarama/sayım beklemesi kaldırıldı; onay sonrası tarama+silme tek seferde yapılıyor
+- 🛡️ Dosya yolları NUL ayrımlı güvenli akışla okunuyor (boşluk ve özel karakter içeren dosya adları dahil); kesik okumalar doğru birleştiriliyor
+- ⚡ Boş dizin temizleme çok turlu: silinen dizinlerin boşalttığı üst dizinler de otomatik yakalanıyor
 - ✨ Script konumu artık otomatik algılanıyor (/root zorunluluğu kalktı, SCRIPT_DIR dinamik)
-- ✨ Boyut girişi doğrulaması eklendi (örn. 100M, 1G formatı dışı giriş reddedilir)
-- ✨ Onay sorusunda "evet" cevabı da kabul ediliyor
-- ✨ Dry-run modunda 100 dosyalık liste sınırı kullanıcıya bildiriliyor
+- ✨ Boyut girişi doğrulaması eklendi; onay sorusunda "evet" cevabı da kabul ediliyor
+- 📝 Dry-run modu tüm eşleşmeleri listeliyor (eski 100 dosya sınırı kaldırıldı)
+- 📊 Analiz ve raporlama seçenekleri (13, 24, 25, 26) ve güncelleme indirmeleri ilerleme göstergesiyle çalışıyor
 - 📝 Versiyon bilgileri (başlık, değişken, README) senkronize edildi
-- ⚡ Temizlik akışı tek geçişe indirildi: onay öncesi ayrı tarama/sayım beklemesi kaldırıldı (büyük sunucularda SSH kopması/timeout sorunu giderildi)
-- ✨ Onay adımı sadeleştirildi: artık yalnızca "Emin misiniz?" sorusu soruluyor, onay sonrası tarama+silme tek seferde yapılıyor
-- 🛡️ Dosya yolları -print0 ile güvenli okunuyor (boşluk ve özel karakter içeren dosya adları da güvenle siliniyor)
-- ⚡ Boş dizinler -depth ile iç içe dizinler dahil tek geçişte siliniyor
 
 ### Versiyon 2.0.0 (26 Ocak 2026)
 - ✨ Modern ve renkli arayüz eklendi

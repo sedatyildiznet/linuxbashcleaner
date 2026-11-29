@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey.svg)
 <img src="https://img.shields.io/liberapay/patrons/sedat.svg?logo=liberapay">
@@ -35,7 +35,7 @@ Hosting firmalarının en büyük sorunlarından biri, müşterilerin hosting he
 
 **Linux Bash Cleaner**, bu sorunu çözmek için geliştirilmiş profesyonel bir temizleme aracıdır. Script, sunucunuzdaki gereksiz dosyaları kategorilere ayırarak temizler ve detaylı loglama yapar.
 
-**Mevcut Versiyon**: v2.0.0 (26 Ocak 2026)
+**Mevcut Versiyon**: v2.2.0 (29 Kasım 2026)
 
 ### ✨ Temel Avantajlar
 
@@ -99,7 +99,7 @@ Hosting firmalarının en büyük sorunlarından biri, müşterilerin hosting he
 
 ```bash
 cd /root
-wget https://raw.github.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh
+wget https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh
 chmod +x temizlikci.sh
 bash temizlikci.sh
 ```
@@ -109,8 +109,8 @@ bash temizlikci.sh
 1. Script dosyalarını indirin:
 ```bash
 cd /root
-wget https://raw.github.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh
-wget https://raw.github.com/sedatyildiznet/linuxbashcleaner/master/temizlikci-cron.sh
+wget https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh
+wget https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci-cron.sh
 ```
 
 2. Çalıştırma yetkisi verin:
@@ -288,6 +288,16 @@ bash temizlikci.sh
 ---
 
 ## 🔄 Güncellemeler
+
+### Versiyon 2.2.0 (29 Kasım 2026)
+- 🐛 Güncelleme fonksiyonu düzeltildi: hatalı indirme adresi (raw.github.com/sedatabase) doğru hesaba (raw.githubusercontent.com/sedatyildiznet) yönlendirildi
+- 🐛 Linux'ta dosya boyutu hesaplama hatası giderildi: stat çağrısı artık önce GNU/Linux sözdizimini kullanıyor (boyut bazlı temizleme ve dry-run raporlarında alan hesabı doğru)
+- 🐛 Cron script sayaç hatası düzeltildi: 255+ dosya silindiğinde toplam sayacın yanlış raporlanması giderildi
+- ✨ Script konumu artık otomatik algılanıyor (/root zorunluluğu kalktı, SCRIPT_DIR dinamik)
+- ✨ Boyut girişi doğrulaması eklendi (örn. 100M, 1G formatı dışı giriş reddedilir)
+- ✨ Onay sorusunda "evet" cevabı da kabul ediliyor
+- ✨ Dry-run modunda 100 dosyalık liste sınırı kullanıcıya bildiriliyor
+- 📝 Versiyon bilgileri (başlık, değişken, README) senkronize edildi
 
 ### Versiyon 2.0.0 (26 Ocak 2026)
 - ✨ Modern ve renkli arayüz eklendi

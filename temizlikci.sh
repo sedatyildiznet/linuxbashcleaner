@@ -2,8 +2,8 @@
 #
 # Linux Bash Cleaner - Web Server Temizleyici
 # Geliştirici: Sedat Yıldız
-# Versiyon: 2.1.0
-# Güncelleme Tarihi: 22.05.2026
+# Versiyon: 2.2.0
+# Güncelleme Tarihi: 29.11.2026
 # GitHub: https://github.com/sedatyildiznet/linuxbashcleaner
 #
 
@@ -19,12 +19,12 @@ NC='\033[0m' # No Color
 BOLD='\033[1m'
 
 # Versiyon bilgisi
-VERSION="2.0.0"
-VERSION_DATE="26.01.2026"
+VERSION="2.2.0"
+VERSION_DATE="29.11.2026"
 
 # Log dosyası yolu
 LOG_FILE="/root/temizlikci.log"
-SCRIPT_DIR="/root"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Banner fonksiyonu
 show_banner() {
@@ -34,7 +34,7 @@ show_banner() {
     echo "    WEB SERVER TEMİZLEYİCİ - Linux Bash Cleaner Script"
     echo "  ════════════════════════════════════════════════════════════"
     echo -e "${NC}"
-    echo -e "  ${CYAN}Geliştirici:${NC} ${WHITE}sedatabase${NC}"
+    echo -e "  ${CYAN}Geliştirici:${NC} ${WHITE}Sedat Yıldız${NC}"
     echo -e "  ${CYAN}Versiyon:${NC}     ${WHITE}v${VERSION}${NC}"
     echo -e "  ${CYAN}Güncelleme:${NC}   ${WHITE}${VERSION_DATE}${NC}"
     echo ""
@@ -133,7 +133,7 @@ clean_files() {
     echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
     read -r confirmation
     
-    if [[ ! "$confirmation" =~ ^[Ee]$ ]]; then
+    if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
@@ -204,7 +204,7 @@ update_script() {
     fi
     
     # Güncelleme
-    if wget -q https://raw.github.com/sedatabase/linuxbashcleaner/master/temizlikci.sh -O temizlikci.sh.new 2>/dev/null; then
+    if wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci.sh -O temizlikci.sh.new 2>/dev/null; then
         mv temizlikci.sh.new temizlikci.sh
         chmod +x temizlikci.sh
         echo -e "${GREEN}✓ temizlikci.sh güncellendi${NC}"
@@ -212,7 +212,7 @@ update_script() {
         echo -e "${RED}✗ temizlikci.sh güncellenemedi${NC}"
     fi
     
-    if wget -q https://raw.github.com/sedatabase/linuxbashcleaner/master/temizlikci-cron.sh -O temizlikci-cron.sh.new 2>/dev/null; then
+    if wget -q https://raw.githubusercontent.com/sedatyildiznet/linuxbashcleaner/master/temizlikci-cron.sh -O temizlikci-cron.sh.new 2>/dev/null; then
         mv temizlikci-cron.sh.new temizlikci-cron.sh
         chmod +x temizlikci-cron.sh
         echo -e "${GREEN}✓ temizlikci-cron.sh güncellendi${NC}"
@@ -361,6 +361,12 @@ clean_by_size() {
         sleep 2
         return
     fi
+
+    if ! [[ "$size_input" =~ ^[0-9]+[KMGTkmgt]?$ ]]; then
+        echo -e "${RED}Geçersiz boyut formatı! Örnek: 100M, 500M, 1G${NC}"
+        sleep 2
+        return
+    fi
     
     echo ""
     echo -e "${BLUE}Taranıyor...${NC}"
@@ -378,7 +384,7 @@ clean_by_size() {
     echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
     read -r confirmation
     
-    if [[ ! "$confirmation" =~ ^[Ee]$ ]]; then
+    if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
@@ -396,7 +402,7 @@ clean_by_size() {
     for file in $(find /home/* -type f -size +"$size_input" 2>/dev/null); do
         IFS="$OLDIFS"
         if [ -f "$file" ]; then
-            local file_size=$(stat -f%z "$file" 2>/dev/null || stat -c%s "$file" 2>/dev/null)
+            local file_size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
             if rm -f "$file" 2>/dev/null; then
                 deleted_count=$((deleted_count + 1))
                 total_size=$((total_size + file_size))
@@ -451,7 +457,7 @@ clean_by_date() {
     echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
     read -r confirmation
     
-    if [[ ! "$confirmation" =~ ^[Ee]$ ]]; then
+    if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
@@ -532,7 +538,7 @@ clean_empty_dirs() {
     echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
     read -r confirmation
     
-    if [[ ! "$confirmation" =~ ^[Ee]$ ]]; then
+    if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return
@@ -615,7 +621,7 @@ dry_run_mode() {
             IFS="$OLDIFS"
             if [ -f "$file" ]; then
                 file_count=$((file_count + 1))
-                local file_size=$(stat -f%z "$file" 2>/dev/null || stat -c%s "$file" 2>/dev/null)
+                local file_size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file" 2>/dev/null)
                 total_size=$((total_size + file_size))
                 echo -e "${YELLOW}[$file_count]${NC} $file ${CYAN}($(numfmt --to=iec-i --suffix=B $file_size 2>/dev/null || echo "$file_size bytes"))${NC}"
             fi
@@ -625,7 +631,7 @@ dry_run_mode() {
     
     echo ""
     echo -e "${GREEN}  ────────────────────────────────────────────────────────────${NC}"
-    echo -e "${GREEN}Toplam dosya sayısı:${NC} ${BOLD}$file_count${NC}"
+    echo -e "${GREEN}Toplam dosya sayısı:${NC} ${BOLD}$file_count${NC} ${YELLOW}(liste kategori başına ilk 100 dosya ile sınırlıdır)${NC}"
     echo -e "${GREEN}Toplam boyut:${NC} ${BOLD}$(numfmt --to=iec-i --suffix=B $total_size 2>/dev/null || echo "$total_size bytes")${NC}"
     echo -e "${CYAN}Not:${NC} Bu modda dosyalar silinmedi, sadece gösterildi."
     echo ""
@@ -702,7 +708,7 @@ clean_by_user() {
     echo -e "${YELLOW}Bu işlemi onaylıyor musunuz? (e/h):${NC} "
     read -r confirmation
     
-    if [[ ! "$confirmation" =~ ^[Ee]$ ]]; then
+    if [[ ! "$confirmation" =~ ^([Ee]|[Ee]vet)$ ]]; then
         echo -e "${YELLOW}İşlem iptal edildi.${NC}"
         sleep 2
         return

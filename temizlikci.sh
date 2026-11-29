@@ -8,9 +8,13 @@
 #
 
 # sh (POSIX) ile cagrildiginda otomatik olarak bash'a gecilir;
-# aksi halde process substitution vb. bash ozellikleri hata verir
+# aksi halde process substitution vb. bash ozellikleri hata verir.
+# Eski bash surumleri "sh" adiyla cagrilinca posix modu acar ve bu modda
+# process substitution desteklemez; o yuzden posix modu da yakalanir.
 if [ -z "${BASH_VERSION:-}" ]; then
     exec bash "$0" "$@"
+elif [ -o posix ]; then
+    exec env -u SHELLOPTS bash "$0" "$@"
 fi
 
 # Terminalde Turkce/UTF-8 karakterlerin duzgun goruntulenmesi icin
@@ -142,7 +146,7 @@ show_menu() {
 log_message() {
     local message="$1"
     local timestamp
-    printf -v timestamp '%(%Y-%m-%d %H:%M:%S)T' -1
+    printf -v timestamp '%(%Y-%m-%d %H:%M:%S)T' -1 2>/dev/null || timestamp="$(date '+%Y-%m-%d %H:%M:%S')"
     echo "[$timestamp] $message" >> "$LOG_FILE"
 }
 
